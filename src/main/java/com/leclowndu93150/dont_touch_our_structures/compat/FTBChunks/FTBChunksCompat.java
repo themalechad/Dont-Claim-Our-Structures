@@ -2,6 +2,7 @@ package com.leclowndu93150.dont_touch_our_structures.compat.FTBChunks;
 
 import com.leclowndu93150.dont_touch_our_structures.DontClaimOurStructures;
 import com.leclowndu93150.dont_touch_our_structures.config.ModConfig;
+import com.leclowndu93150.dont_touch_our_structures.protection.DenialMessages;
 import com.leclowndu93150.dont_touch_our_structures.protection.ProtectionResult;
 import com.leclowndu93150.dont_touch_our_structures.protection.StructureProtectionManager;
 import dev.architectury.event.CompoundEventResult;
@@ -9,7 +10,6 @@ import dev.ftb.mods.ftbchunks.api.ClaimResult;
 import dev.ftb.mods.ftbchunks.api.ClaimedChunk;
 import dev.ftb.mods.ftbchunks.api.event.ClaimedChunkEvent;
 import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.ChunkPos;
 import org.slf4j.Logger;
@@ -41,7 +41,8 @@ public class FTBChunksCompat {
 
         if (result.isProtected()) {
             String message = result.getDenialMessage(chunkPos);
-            source.sendSystemMessage(Component.literal(message));
+            // FTB fires this once per chunk; the helper keeps it to one line per player per tick for a whole drag.
+            DenialMessages.send(source, message);
 
             if (ModConfig.enableDebugLogging) {
                 LOGGER.info("[DTOS] Blocked FTB Chunks claim at [{}, {}] - {}",

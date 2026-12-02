@@ -73,52 +73,48 @@ public record ProtectionResult(
     }
 
     public String getDenialMessage(ChunkPos targetChunk) {
+        String structureName = structureInfo != null ? structureInfo.getDisplayName() : null;
+        String structureType = structureInfo != null ? structureInfo.getTypeString() : null;
         if (!ModConfig.customDenialMessage.isEmpty()) {
-            String message = ModConfig.customDenialMessage;
-            if (structureInfo != null) {
-                message = message.replace("{structure_name}", structureInfo.getDisplayName());
-                message = message.replace("{structure_type}", structureInfo.getTypeString());
-            } else {
-                message = message.replace("{structure_name}", "unknown");
-                message = message.replace("{structure_type}", "unknown");
-            }
-            message = message.replace("{chunk_x}", String.valueOf(targetChunk.x));
-            message = message.replace("{chunk_z}", String.valueOf(targetChunk.z));
-            return message;
+            return fillCustom(ModConfig.customDenialMessage, structureName, structureType, targetChunk);
+        }
+        return autoMessage(type, structureName, structureType, targetChunk,
+                ModConfig.includeStructureName, ModConfig.includeStructureType, ModConfig.includeCoordinates);
+    }
+
+    /** Fills the placeholders of messages.custom_denial_message. */
+    static String fillCustom(String template, @Nullable String structureName, @Nullable String structureType, ChunkPos chunk) {
+        return template
+                .replace("{structure_name}", structureName != null ? structureName : "structure")
+                .replace("{structure_type}", structureType != null ? structureType : "unknown")
+                .replace("{chunk_x}", String.valueOf(chunk.x))
+                .replace("{chunk_z}", String.valueOf(chunk.z));
+    }
+
+    /**
+     * One short sentence, e.g. "Can't claim here: this chunk has a protected village." No mod names: players only need
+     * to know why. The structure type is only added when the name is hidden (the name already says what it is).
+     */
+    static String autoMessage(Type type, @Nullable String structureName, @Nullable String structureType, ChunkPos chunk,
+                              boolean includeName, boolean includeType, boolean includeCoordinates) {
+        String what;
+        if (includeName && structureName != null) {
+            what = structureName;
+        } else if (includeType && structureType != null && type == Type.PROTECTED_STRUCTURE) {
+            what = structureType + " structure";
+        } else {
+            what = "structure";
         }
 
-        StringBuilder message = new StringBuilder("Cannot claim this chunk: ");
-
+        StringBuilder message = new StringBuilder("Can't claim here: ");
         switch (type) {
-            case PROTECTED_STRUCTURE -> {
-                if (structureInfo != null) {
-                    message.append("Contains protected ");
-                    if (ModConfig.includeStructureType) {
-                        message.append(structureInfo.getTypeString()).append(" ");
-                    }
-                    message.append("structure");
-                    if (ModConfig.includeStructureName) {
-                        message.append(" (").append(structureInfo.getDisplayName()).append(")");
-                    }
-                } else {
-                    message.append("Contains protected structure");
-                }
-            }
-            case PROTECTED_PADDING -> {
-                message.append("Within padding zone of protected structure");
-                if (structureInfo != null && ModConfig.includeStructureName) {
-                    message.append(" (").append(structureInfo.getDisplayName()).append(")");
-                }
-            }
-            case DIMENSION_BLOCKED -> message.append("Protection not active in this dimension");
-            case BIOME_BLOCKED -> message.append("Protection not active in this biome");
-            default -> message.append(type.getDefaultMessage());
+            case PROTECTED_STRUCTURE -> message.append("this chunk has a protected ").append(what);
+            case PROTECTED_PADDING -> message.append("too close to a protected ").append(what);
+            default -> message.append("this chunk is protected");
         }
-
-        if (ModConfig.includeCoordinates) {
-            message.append(" [Chunk: ").append(targetChunk.x).append(", ").append(targetChunk.z).append("]");
+        if (includeCoordinates) {
+            message.append(" (chunk ").append(chunk.x).append(", ").append(chunk.z).append(")");
         }
-
-        return message.toString();
+        return message.append('.').toString();
     }
 }

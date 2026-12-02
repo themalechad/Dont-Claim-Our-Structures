@@ -31,7 +31,7 @@ public final class ConfigChecks {
     }
 
     /** Checks that only need the config itself. Runs on every load and reload. */
-    static void checkFields(List<? extends String> rawCustomPadding, boolean opacUseMixinInFile) {
+    static void checkFields(List<? extends String> rawCustomPadding, List<? extends String> rawDisplayNames, boolean opacUseMixinInFile) {
         checkNothingProtected();
         checkFilter("structures", ModConfig.structureFilterMode, ModConfig.structureWhitelist, ModConfig.structureBlacklist,
                 "no surface structure is protected");
@@ -43,6 +43,7 @@ public final class ConfigChecks {
         checkPadding(rawCustomPadding);
         checkUnusedLists();
         checkMessagePlaceholders();
+        checkDisplayNames(rawDisplayNames);
         checkIntegrations();
         if (opacUseMixinInFile != ModConfig.opacUseMixin) {
             warn("compat.opac_use_mixin", "was changed to " + opacUseMixinInFile + " in the file",
@@ -63,6 +64,7 @@ public final class ConfigChecks {
         warnUnknown("structures.underground_structures", ModConfig.undergroundStructures, structures::containsKey, "structure");
         warnSurfaceOnUndergroundList(structures);
         warnUnknown("padding.custom_structure_padding", ModConfig.customStructurePadding.keySet(), structures::containsKey, "structure");
+        warnUnknown("messages.structure_display_names", ModConfig.structureDisplayNames.keySet(), structures::containsKey, "structure");
         warnUnknown("biomes.whitelist", ModConfig.biomeWhitelist, biomes::containsKey, "biome");
         warnUnknown("biomes.blacklist", ModConfig.biomeBlacklist, biomes::containsKey, "biome");
         warnUnknown("dimensions.whitelist", ModConfig.dimensionWhitelist, dimensions::contains, "dimension");
@@ -158,6 +160,21 @@ public final class ConfigChecks {
         if (!unknown.isEmpty()) {
             warn("messages.custom_denial_message", "has unknown placeholders " + unknown,
                     "they are sent as written; known ones are " + MESSAGE_PLACEHOLDERS);
+        }
+    }
+
+    private static void checkDisplayNames(List<? extends String> rawDisplayNames) {
+        Set<ResourceLocation> seen = new HashSet<>();
+        Set<ResourceLocation> duplicates = new TreeSet<>();
+        for (String entry : rawDisplayNames) {
+            Map.Entry<ResourceLocation, String> parsed = ModConfig.parseDisplayNameEntry(entry);
+            if (parsed != null && !seen.add(parsed.getKey())) {
+                duplicates.add(parsed.getKey());
+            }
+        }
+        if (!duplicates.isEmpty()) {
+            warn("messages.structure_display_names", "lists these structures more than once " + duplicates,
+                    "the last entry for each one is used");
         }
     }
 

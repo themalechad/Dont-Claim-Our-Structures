@@ -1,3 +1,56 @@
+# moddy4: 2.0.0-opac033-moddy4, one short red denial and friendly structure names
+
+Output jar: `build/libs/dont_touch_our_structures-1.21.1-NeoForge-2.0.0-opac033-moddy4.jar` (`mod_version` in `gradle.properties` is now `2.0.0-opac033-moddy4`).
+
+**Compatibility: no key renames.** Every upstream, moddy2 and moddy3 key keeps its path, type and default. One key is added to `[messages]`. Old files get it with its default (empty) on first boot.
+
+## New config key
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `messages.structure_display_names` | list of `id=Name` | `[]` (empty) | Name players see for a structure, replacing the automatic one. Same style as `padding.custom_structure_padding`. A missing namespace means `minecraft`. Names are 1 to 64 characters with no formatting codes. Invalid entries are dropped by the validator, and a WARN is logged for duplicates (the last one wins) and for unknown structure ids. Live reload. |
+
+Example: `structure_display_names = ["minecraft:village_plains=village", "iceandfire:fire_dragon_cave=fire dragon cave"]`
+
+## Friendly structure names (`protection/StructureNames.java`, `StructureInfo.getDisplayName()`)
+`{structure_name}` and the auto-generated message now use a short name instead of `path.replace("_", " ")`. The name is chosen in this order:
+1. an override from `messages.structure_display_names`
+2. a translation loaded on the server (`structure.<namespace>.<path>` or `<namespace>.structure.<path>`); a missing key is never shown raw
+3. a cleaned name from the id: variant families are merged (`village_*` becomes "village", and the same for `ruined_portal*`, `shipwreck*`, `ocean_ruin_*`, `mineshaft*`, plus pillager outpost, trail ruins, ancient city, trial chambers, bastion remnant, nether fossil and end city), known vanilla ids get their common name (mansion becomes "woodland mansion", monument "ocean monument", fortress "nether fortress", jungle/desert pyramid "jungle/desert temple", swamp_hut "witch hut"), and trailing biome/variant words and numbers are dropped. No namespace or underscores are shown.
+
+`minecraft:village_plains` used to show as "village plains" and now shows as "village".
+
+## One red line per refused claim or drag (`protection/DenialMessages.java`, `DenialDedupe.java`)
+- Every denial is sent through one helper. It is `ChatFormatting.RED` and limited to one line per player per server tick.
+- Before this, FTB Chunks sent one line per chunk of a drag, and the OPAC fallback listener sent one line per chunk inside its 32x32 region loop. Both now send a single line.
+- An OPAC mixin refusal and a claim-event refusal in the same tick also collapse into one line. Console and command-block sources share a single key.
+- The OPAC mixin still returns `ClaimResult.Type.ADDON_FORBIDS`, and FTB Chunks still gets `ClaimResult.customProblem(message)`. Neither adds a second chat line from this mod.
+
+## Shorter auto-generated message (`custom_denial_message` empty, which is still the default)
+| Case | Before | After |
+|---|---|---|
+| Structure chunk (defaults) | `Cannot claim this chunk: Contains protected surface structure (village plains)` | `Can't claim here: this chunk has a protected village.` |
+| Padding (defaults) | `Cannot claim this chunk: Within padding zone of protected structure (village plains)` | `Can't claim here: too close to a protected village.` |
+| `include_structure_name = false` | `Cannot claim this chunk: Contains protected surface structure` | `Can't claim here: this chunk has a protected surface structure.` |
+| `include_coordinates = true` | `... [Chunk: 3, -5]` | `... a protected village (chunk 3, -5).` |
+
+- `include_structure_type` now only applies when the name is hidden, because the name already says what the structure is. Its comment and tooltip say so.
+- In a custom message, `{structure_name}` with no structure now gives "structure" instead of "unknown".
+- No mod names appear in any player-facing text, and a test checks this. The `/dtos` op commands and the server logs keep their technical ids.
+
+## Tests
+- New `StructureNamesTest` (14 tests): villages, portals, shipwrecks, ocean ruins, trail ruins, outposts, mineshafts, vanilla renames, namespaced ids, unknown ids, override precedence, translation present or missing, and name validation.
+- New `DenialMessageTest` (5 tests): the auto-message wording and variants, the custom template with the friendly name, no mod names or line breaks, and the per-player, per-tick dedupe.
+- `ModConfigSpecTest` (12 tests, was 9): pins the new key and its default, checks that a moddy3 file gains only the new key, that valid entries need no correction and invalid ones are corrected, and covers parsing (missing namespace, trimming, first `=`, too long, `§` codes, later entries winning).
+- 42 tests in total, all passing with `gradlew.bat test build` on JDK 21.
+
+## Not verified
+The moddy4 jar has not been booted on a server here. Still to check in game:
+- a drag across a village gives one red line
+- `{structure_name}` shows "village"
+- whether a mod's structure translation is actually loaded on a dedicated server
+
+---
+
 # moddy3: 2.0.0-opac033-moddy3, separate underground structure list
 
 Output jar: `build/libs/dont_touch_our_structures-1.21.1-NeoForge-2.0.0-opac033-moddy3.jar` (`mod_version` in `gradle.properties` is now `2.0.0-opac033-moddy3`).

@@ -1,6 +1,7 @@
 package com.leclowndu93150.dont_touch_our_structures.config;
 
 import com.leclowndu93150.dont_touch_our_structures.DontClaimOurStructures;
+import com.leclowndu93150.dont_touch_our_structures.protection.StructureNames;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.levelgen.GenerationStep;
@@ -22,7 +23,8 @@ import java.util.stream.Collectors;
  * COMMON config, file {@code config/dont_touch_our_structures-common.toml}.
  * <p>
  * Every key path, type and default is unchanged from upstream 2.0.0 so existing files keep working. moddy3 only adds
- * {@code structures.underground_structure_list_mode} and {@code structures.underground_structures} (filled with their defaults in old files).
+ * {@code structures.underground_structure_list_mode} and {@code structures.underground_structures}; moddy4 adds {@code messages.structure_display_names}
+ * (all filled with their defaults in old files).
  * Values are copied into the static fields below on load/reload (on the server thread when a server is running);
  * hot paths read those fields, and derived caches watch {@link #generation()}.
  */
@@ -294,27 +296,32 @@ public class ModConfig {
     // ---------------------------------------------------------------- messages
     static {
         BUILDER.pop()
-                .comment("The message a player gets when a claim is blocked. Messages are plain text built on the server (English).")
+                .comment("The message a player gets when a claim is blocked: one red chat line per refused claim or area drag, never one per chunk.",
+                        "Messages are plain text built on the server (English); vanilla clients need no language file.")
                 .translation(KEY + "messages")
                 .push("messages");
     }
 
     private static final ModConfigSpec.ConfigValue<String> CUSTOM_DENIAL_MESSAGE = BUILDER
-            .comment("Fixed message to send instead of the auto-generated one. Empty = auto-generate it (the messages.include_* options apply).",
-                    "Placeholders: {structure_name}, {structure_type} (surface/underground), {chunk_x}, {chunk_z} (the chunk being claimed).",
+            .comment("Fixed message to send instead of the auto-generated one. Empty = auto-generate it (the messages.include_* options apply),",
+                    "for example \"Can't claim here: this chunk has a protected village.\"",
+                    "Placeholders: {structure_name} (short name, see structure_display_names), {structure_type} (surface/underground),",
+                    "{chunk_x}, {chunk_z} (the chunk being claimed).",
                     "Example: \"You can't claim near {structure_name} (chunk {chunk_x}, {chunk_z}).\"",
                     "Default: \"\" (empty)")
             .translation(KEY + "messages.custom_denial_message")
             .define("custom_denial_message", "");
 
     private static final ModConfigSpec.BooleanValue INCLUDE_STRUCTURE_NAME = BUILDER
-            .comment("Adds the structure name to the auto-generated message. Requires custom_denial_message to be empty.",
+            .comment("Names the structure in the auto-generated message (\"a protected village\" instead of \"a protected structure\").",
+                    "Requires custom_denial_message to be empty.",
                     "Default: true")
             .translation(KEY + "messages.include_structure_name")
             .define("include_structure_name", true);
 
     private static final ModConfigSpec.BooleanValue INCLUDE_STRUCTURE_TYPE = BUILDER
-            .comment("Adds \"surface\" or \"underground\" to the auto-generated message (structure chunks only, not padding).",
+            .comment("Adds \"surface\" or \"underground\" to the auto-generated message (\"a protected surface structure\").",
+                    "Only used when include_structure_name = false (the name already says what it is), and for structure chunks only, not padding.",
                     "Requires custom_denial_message to be empty.",
                     "Default: true")
             .translation(KEY + "messages.include_structure_type")
@@ -325,6 +332,17 @@ public class ModConfig {
                     "Default: false")
             .translation(KEY + "messages.include_coordinates")
             .define("include_coordinates", false);
+
+    private static final ModConfigSpec.ConfigValue<List<? extends String>> STRUCTURE_DISPLAY_NAMES = BUILDER
+            .comment("Names players see for {structure_name} and in the auto-generated message, replacing the automatic name.",
+                    "Without an entry the name comes from the structure's translation (if a mod provides one), else from its id with",
+                    "variants merged (every village_* is \"village\", every ruined_portal* is \"ruined portal\", and so on).",
+                    "Format: \"namespace:structure_id=Name\"; a missing namespace means minecraft. Names are 1 to 64 characters, no formatting codes;",
+                    "invalid entries are dropped on load. Later entries for the same structure win.",
+                    "Example: [\"minecraft:village_plains=village\", \"iceandfire:fire_dragon_cave=fire dragon cave\"]",
+                    "Default: []")
+            .translation(KEY + "messages.structure_display_names")
+            .defineListAllowEmpty("structure_display_names", List.of(), ModConfig::isDisplayNameEntry);
 
     // ---------------------------------------------------------------- performance
     static {
@@ -438,6 +456,8 @@ public class ModConfig {
     public static volatile boolean includeStructureName = true;
     public static volatile boolean includeStructureType = true;
     public static volatile boolean includeCoordinates = false;
+    /** messages.structure_display_names, keyed by full structure id. */
+    public static volatile Map<ResourceLocation, String> structureDisplayNames = Map.of();
 
     public static volatile boolean enableCache = true;
     public static volatile int cacheTtlSeconds = 300;
@@ -493,6 +513,37 @@ public class ModConfig {
             return null;
         }
         return Map.entry(id, chunks);
+    }
+
+    private static boolean isDisplayNameEntry(final Object obj) {
+        return obj instanceof String str && parseDisplayNameEntry(str) != null;
+    }
+
+    /** Parses "namespace:path=Name" (split at the first '='); null if the id or the name is invalid. The name is trimmed. */
+    @Nullable
+    static Map.Entry<ResourceLocation, String> parseDisplayNameEntry(String entry) {
+        int eq = entry.indexOf('=');
+        if (eq <= 0) {
+            return null;
+        }
+        ResourceLocation id = parseId(entry.substring(0, eq).trim());
+        String name = entry.substring(eq + 1).trim();
+        if (id == null || !StructureNames.isValidName(name)) {
+            return null;
+        }
+        return Map.entry(id, name);
+    }
+
+    /** Later entries for the same structure win. */
+    static Map<ResourceLocation, String> toDisplayNameMap(List<? extends String> entries) {
+        Map<ResourceLocation, String> map = new HashMap<>();
+        for (String entry : entries) {
+            Map.Entry<ResourceLocation, String> parsed = parseDisplayNameEntry(entry);
+            if (parsed != null) {
+                map.put(parsed.getKey(), parsed.getValue());
+            }
+        }
+        return Map.copyOf(map);
     }
 
     @Nullable
@@ -578,6 +629,7 @@ public class ModConfig {
         includeStructureName = INCLUDE_STRUCTURE_NAME.get();
         includeStructureType = INCLUDE_STRUCTURE_TYPE.get();
         includeCoordinates = INCLUDE_COORDINATES.get();
+        structureDisplayNames = toDisplayNameMap(STRUCTURE_DISPLAY_NAMES.get());
 
         enableCache = ENABLE_CACHE.get();
         cacheTtlSeconds = CACHE_TTL_SECONDS.get();
@@ -589,7 +641,7 @@ public class ModConfig {
 
         generation++;
 
-        ConfigChecks.checkFields(CUSTOM_STRUCTURE_PADDING.get(), OPAC_USE_MIXIN.getRaw());
+        ConfigChecks.checkFields(CUSTOM_STRUCTURE_PADDING.get(), STRUCTURE_DISPLAY_NAMES.get(), OPAC_USE_MIXIN.getRaw());
         LOGGER.info("[DTOS] Config {}: {}", reason, summary());
     }
 
@@ -629,6 +681,7 @@ public class ModConfig {
                 + ", biomes=" + filter(biomeFilterMode, biomeWhitelist, biomeBlacklist)
                 + ", padding=" + (enablePadding ? defaultPaddingChunks + " chunks (+" + customStructurePadding.size() + " custom)" : "off")
                 + ", message=" + (customDenialMessage.isEmpty() ? "auto" : "custom")
+                + ", displayNames=" + structureDisplayNames.size()
                 + ", cache=" + (enableCache ? cacheTtlSeconds + "s/" + cacheMaxEntries : "off")
                 + ", opac=" + integration(opacEnabled, "openpartiesandclaims") + (opacUseMixin ? " (mixin)" : " (listener)")
                 + ", ftbchunks=" + integration(ftbChunksEnabled, "ftbchunks")

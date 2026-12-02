@@ -2,10 +2,10 @@ package com.leclowndu93150.dont_touch_our_structures.compat.OPaC;
 
 import com.leclowndu93150.dont_touch_our_structures.DontClaimOurStructures;
 import com.leclowndu93150.dont_touch_our_structures.config.ModConfig;
+import com.leclowndu93150.dont_touch_our_structures.protection.DenialMessages;
 import com.leclowndu93150.dont_touch_our_structures.protection.ProtectionResult;
 import com.leclowndu93150.dont_touch_our_structures.protection.StructureProtectionManager;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -83,9 +83,7 @@ public class OPaCCompat {
                 OpenPACServerAPI api = OpenPACServerAPI.get(server);
                 api.getServerClaimsManager().unclaim(dimension, chunkX, chunkZ);
 
-                if (player != null) {
-                    player.sendSystemMessage(Component.literal(result.getDenialMessage(chunkPos)));
-                }
+                DenialMessages.send(player, result.getDenialMessage(chunkPos));
 
                 if (ModConfig.enableDebugLogging) {
                     LOGGER.info("[DTOS] Unclaimed protected chunk [{}, {}] in {} for player {}",
@@ -125,9 +123,8 @@ public class OPaCCompat {
                         if (result.isProtected()) {
                             api.getServerClaimsManager().unclaim(dimension, chunkX, chunkZ);
 
-                            if (player != null) {
-                                player.sendSystemMessage(Component.literal(result.getDenialMessage(chunkPos)));
-                            }
+                            // Inside a 32x32 loop: the helper sends at most one line per player for the whole region.
+                            DenialMessages.send(player, result.getDenialMessage(chunkPos));
                         }
                     }
                 }

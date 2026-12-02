@@ -4,6 +4,7 @@ import com.leclowndu93150.dont_touch_our_structures.command.DTOSCommand;
 import com.leclowndu93150.dont_touch_our_structures.compat.FTBChunks.FTBChunksCompat;
 import com.leclowndu93150.dont_touch_our_structures.compat.OPaC.OPaCCompat;
 import com.leclowndu93150.dont_touch_our_structures.config.ModConfig;
+import com.leclowndu93150.dont_touch_our_structures.protection.DenialMessages;
 import com.leclowndu93150.dont_touch_our_structures.protection.StructureProtectionManager;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -52,6 +53,7 @@ public class DontClaimOurStructures {
     @SubscribeEvent
     public void onServerStopping(ServerStoppingEvent event) {
         StructureProtectionManager.getInstance().shutdown();
+        DenialMessages.reset();
         LOGGER.info("Structure protection manager shut down");
     }
 

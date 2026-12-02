@@ -1,10 +1,10 @@
 package com.leclowndu93150.dont_touch_our_structures.mixin.opac;
 
 import com.leclowndu93150.dont_touch_our_structures.config.ModConfig;
+import com.leclowndu93150.dont_touch_our_structures.protection.DenialMessages;
 import com.leclowndu93150.dont_touch_our_structures.protection.ProtectionResult;
 import com.leclowndu93150.dont_touch_our_structures.protection.StructureProtectionManager;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -75,9 +75,7 @@ public abstract class ServerClaimsManagerMixin {
             ProtectionResult result = StructureProtectionManager.getInstance().checkProtection(level, chunkPos, player);
 
             if (result.isProtected()) {
-                if (player != null) {
-                    player.sendSystemMessage(Component.literal(result.getDenialMessage(chunkPos)));
-                }
+                DenialMessages.send(player, result.getDenialMessage(chunkPos));
                 cir.setReturnValue(new ClaimResult<>(null, ClaimResult.Type.ADDON_FORBIDS));
             }
         } catch (LinkageError ignored) {
@@ -142,8 +140,8 @@ public abstract class ServerClaimsManagerMixin {
             }
 
             if (hasProtectedChunks) {
-                if (player != null && lastDenialMessage != null) {
-                    player.sendSystemMessage(Component.literal(lastDenialMessage));
+                if (lastDenialMessage != null) {
+                    DenialMessages.send(player, lastDenialMessage);
                 }
                 if (listener != null) {
                     listener.accept(new AreaClaimResult(

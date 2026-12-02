@@ -54,12 +54,13 @@ class ModConfigSpecTest {
         UPSTREAM_DEFAULTS.put("compat.opac_use_mixin", true);
     }
 
-    /** Keys added by this fork (moddy3). NeoForge fills them with these defaults in older files. Never rename once shipped. */
+    /** Keys added by this fork (moddy3, moddy4). NeoForge fills them with these defaults in older files. Never rename once shipped. */
     private static final Map<String, Object> FORK_DEFAULTS = new LinkedHashMap<>();
 
     static {
         FORK_DEFAULTS.put("structures.underground_structure_list_mode", ModConfig.FilterMode.WHITELIST);
         FORK_DEFAULTS.put("structures.underground_structures", List.of());
+        FORK_DEFAULTS.put("messages.structure_display_names", List.of());
     }
 
     private static final Map<String, int[]> UPSTREAM_RANGES = Map.of(
@@ -121,6 +122,61 @@ class ModConfigSpecTest {
         before.forEach((path, value) -> assertEquals(value, file.get(path), "value of " + path + " kept"));
         assertEquals("WHITELIST", String.valueOf(file.<Object>get("structures.underground_structure_list_mode")));
         assertEquals(List.of(), file.get("structures.underground_structures"));
+        assertEquals(List.of(), file.get("messages.structure_display_names"));
+    }
+
+    /** A moddy3 file (both underground keys present): only the moddy4 key is added, with its default. */
+    @Test
+    void moddy3FileOnlyGainsTheDisplayNameKey() {
+        CommentedConfig file = typicalUpstreamFile();
+        file.set("structures.underground_structure_list_mode", "BLACKLIST");
+        file.set("structures.underground_structures", List.of("minecraft:fortress"));
+        file.set("messages.custom_denial_message", "Can't claim here: this chunk has a protected {structure_name}.");
+
+        Set<String> corrected = new TreeSet<>();
+        ModConfig.SPEC.correct(file, (action, path, from, to) -> corrected.add(String.join(".", path)), null);
+        assertEquals(Set.of("messages.structure_display_names"), corrected);
+        assertEquals(List.of(), file.get("messages.structure_display_names"));
+        assertEquals("BLACKLIST", String.valueOf(file.<Object>get("structures.underground_structure_list_mode")));
+        assertEquals("Can't claim here: this chunk has a protected {structure_name}.", file.get("messages.custom_denial_message"));
+    }
+
+    @Test
+    void displayNameEntriesAreValidated() {
+        CommentedConfig file = typicalUpstreamFile();
+        file.set("structures.underground_structure_list_mode", "WHITELIST");
+        file.set("structures.underground_structures", List.of());
+        file.set("messages.structure_display_names", List.of(
+                "minecraft:village_plains=village", "iceandfire:fire_dragon_cave=fire dragon cave", "mansion=big house"));
+
+        List<String> corrected = new ArrayList<>();
+        ModConfig.SPEC.correct(file, (action, path, from, to) -> corrected.add(String.join(".", path)), null);
+        assertEquals(List.of(), corrected, "valid entries need no correction");
+
+        file.set("messages.structure_display_names", List.of("minecraft:village_plains=village", "no_name=", "=name", "Bad Id=x", "a:b"));
+        corrected.clear();
+        ModConfig.SPEC.correct(file, (action, path, from, to) -> corrected.add(String.join(".", path)), null);
+        assertEquals(List.of("messages.structure_display_names"), corrected, "invalid entries are corrected");
+    }
+
+    @Test
+    void displayNameEntriesParse() {
+        assertEquals(Map.entry(ModConfig.parseId("minecraft:village_plains"), "village"),
+                ModConfig.parseDisplayNameEntry("minecraft:village_plains=village"));
+        assertEquals(Map.entry(ModConfig.parseId("minecraft:mansion"), "woodland mansion"),
+                ModConfig.parseDisplayNameEntry("mansion = woodland mansion"), "missing namespace means minecraft, spaces trimmed");
+        assertEquals(Map.entry(ModConfig.parseId("iceandfire:fire_dragon_cave"), "fire dragon cave"),
+                ModConfig.parseDisplayNameEntry("iceandfire:fire_dragon_cave=fire dragon cave"));
+        assertEquals("a=b", ModConfig.parseDisplayNameEntry("x:y=a=b").getValue(), "split at the first '='");
+        assertNull(ModConfig.parseDisplayNameEntry("minecraft:village_plains"));
+        assertNull(ModConfig.parseDisplayNameEntry("minecraft:village_plains=   "));
+        assertNull(ModConfig.parseDisplayNameEntry("=village"));
+        assertNull(ModConfig.parseDisplayNameEntry("Bad Id=village"));
+        assertNull(ModConfig.parseDisplayNameEntry("a:b=" + "x".repeat(65)));
+        assertNull(ModConfig.parseDisplayNameEntry("a:b=§cred"));
+
+        Map<?, String> map = ModConfig.toDisplayNameMap(List.of("a:b=first", "junk", "a:b=second"));
+        assertEquals(Map.of(ModConfig.parseId("a:b"), "second"), map, "later entries win, invalid ones dropped");
     }
 
     @Test
@@ -129,6 +185,7 @@ class ModConfigSpecTest {
         file.set("structure_types.protect_underground", true);
         file.set("structures.underground_structure_list_mode", "WHITELIST");
         file.set("structures.underground_structures", List.of("minecraft:fortress", "fortress", "iceandfire:fire_dragon_cave"));
+        file.set("messages.structure_display_names", List.of("minecraft:village_plains=village"));
 
         List<String> corrected = new ArrayList<>();
         ModConfig.SPEC.correct(file, (action, path, from, to) -> corrected.add(String.join(".", path)), null);
@@ -140,6 +197,7 @@ class ModConfigSpecTest {
         CommentedConfig file = typicalUpstreamFile();
         file.set("structures.underground_structure_list_mode", "WHITELIST");
         file.set("structures.underground_structures", List.of("minecraft:fortress", "minecraft:", ""));
+        file.set("messages.structure_display_names", List.of());
 
         Set<String> corrected = new TreeSet<>();
         ModConfig.SPEC.correct(file, (action, path, from, to) -> corrected.add(String.join(".", path)), null);
